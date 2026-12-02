@@ -1463,74 +1463,101 @@ function generateAssetDocument(){
   const rows=filteredAssets();
   if(!rows.length){toast('No assets to document — adjust your filters','err');return;}
   const today=new Date().toISOString().slice(0,10);
+  const todayM=today.slice(0,7);
   const esc2=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-  // Describe the filters in use, so the reader knows what the list covers
-  const f=[];
-  f.push('<b>Type:</b> '+esc2(aFilt.type||'All types'));
-  f.push('<b>Status:</b> '+esc2(aFilt.status||'All statuses'));
-  f.push('<b>Site:</b> '+esc2(aFilt.site||'All sites'));
-  if(aSearch.trim())f.push('<b>Search:</b> "'+esc2(aSearch.trim())+'"');
-  if(aUnassigned)f.push('<b>Unassigned only</b>');
-  if(aSerial)f.push('<b>Serial:</b> '+esc2(aSerial));
-  if(aWarranty)f.push('<b>Warranty:</b> '+(aWarranty==='expired'?'expired':'expiring soon'));
-  if(aIncomplete)f.push('<b>Missing specs only</b>');
-  if(aSpec.ram)f.push('<b>RAM:</b> '+esc2(gbLabel(aSpec.ram)));
-  if(aSpec.storage)f.push('<b>Storage:</b> '+esc2(gbLabel(aSpec.storage)));
-  if(aSpec.cpu.trim())f.push('<b>CPU:</b> '+esc2(aSpec.cpu.trim()));
-  if(aSpec.gpu.trim())f.push('<b>GPU:</b> '+esc2(aSpec.gpu.trim()));
-  // Condition and status breakdown
+  const NAVY='#1F3864',LINE='#C9D1DC',ZEBRA='#F5F7FA',MUTED='#6B7280';
+  // Filters in use, shown as a small info table
+  const f=[['Type',aFilt.type||'All types'],['Status',aFilt.status||'All statuses'],['Site',aFilt.site||'All sites']];
+  if(aSearch.trim())f.push(['Search','"'+aSearch.trim()+'"']);
+  if(aUnassigned)f.push(['Assignment','Unassigned only']);
+  if(aSerial)f.push(['Serial',aSerial]);
+  if(aWarranty)f.push(['Warranty',aWarranty==='expired'?'Expired':'Expiring soon']);
+  if(aIncomplete)f.push(['Specs','Missing specs only']);
+  if(aSpec.ram)f.push(['RAM',gbLabel(aSpec.ram)]);
+  if(aSpec.storage)f.push(['Storage',gbLabel(aSpec.storage)]);
+  if(aSpec.cpu.trim())f.push(['CPU',aSpec.cpu.trim()]);
+  if(aSpec.gpu.trim())f.push(['GPU',aSpec.gpu.trim()]);
+  // Tidy spec strings: drop trademark marks and interface noise
+  const tidy=s=>String(s||'').replace(/\((R|TM)\)/gi,'').replace(/\s+SCSI\b/gi,'').replace(/\s+with Radeon Graphics\s*,?/i,'').replace(/\s{2,}/g,' ').replace(/\s+,/g,',').trim();
+  // Notes like "1. foo 2. bar" become one line per item
+  const notesHtml=n=>{const t=String(n||'').trim();if(!t)return '<span style="color:'+MUTED+'">—</span>';
+    const parts=t.split(/\s*(?:^|\s)(?=\d+\.\s)/).map(x=>x.trim()).filter(Boolean);
+    if(parts.length<2)return esc2(t);
+    return parts.map(x=>esc2(x.replace(/^(\d+\.)\s*(.)/,(m,a,b)=>a+' '+b.toUpperCase()))).join('<br>');};
+  const condStyle=c=>({'New':['#E6F4EA','#1E7B34'],'Good':['#E8F0FB','#1F4E8C'],'Fair':['#FDF3E1','#9A5B00'],'Damaged':['#FDE8E8','#B42318']}[c]||['#F1F3F5','#374151']);
+  const cell=(extra='')=>`border:1px solid ${LINE};padding:5pt 6pt;vertical-align:top;font-family:Calibri,Arial,sans-serif;font-size:9pt;color:#182029;${extra}`;
+  const head=(extra='')=>`border:1px solid ${NAVY};padding:6pt;background:${NAVY};color:#FFFFFF;font-family:Calibri,Arial,sans-serif;font-size:9pt;font-weight:bold;text-align:left;vertical-align:bottom;${extra}`;
+  // Summary counts
   const count=k=>rows.reduce((m,a)=>{const v=a[k]||'Not set';m[v]=(m[v]||0)+1;return m;},{});
   const order=(obj,pref)=>Object.keys(obj).sort((x,y)=>{const i=pref.indexOf(x),j=pref.indexOf(y);return (i<0?99:i)-(j<0?99:j)||x.localeCompare(y);});
   const cond=count('condition'),stat=count('status');
-  const condRows=order(cond,['New','Good','Fair','Damaged']).map(k=>`<tr><td>${esc2(k)}</td><td align="right">${cond[k]}</td></tr>`).join('');
-  const statRows=order(stat,['In Use','In Stock','Under Repair','Retired']).map(k=>`<tr><td>${esc2(k)}</td><td align="right">${stat[k]}</td></tr>`).join('');
-  const condColor=c=>({'Damaged':'#c0392b','Fair':'#b9770e','New':'#1e8449'}[c]||'#182029');
-  const hasSpecs=rows.some(a=>a.cpu||a.ram||a.storage||a.gpu);
+  const cK=order(cond,['New','Good','Fair','Damaged']),sK=order(stat,['In Use','In Stock','Under Repair','Retired']);
+  const totStyle=cell('background:#E9EDF3;font-weight:bold;font-size:10pt;');
+  const side=(keys,obj,colored)=>keys.map((k,i)=>{const z=i%2?'background:'+ZEBRA+';':'';const [bg,fg]=colored?condStyle(k):['',''];
+      return `<td style="${cell(z+'font-size:10pt')}">${colored?`<span style="background:${bg};color:${fg};font-weight:bold;padding:1pt 6pt">${esc2(k)}</span>`:esc2(k)}</td><td style="${cell(z+'text-align:right;font-size:10pt;font-weight:bold')}">${obj[k]}</td>`;})
+    .concat([`<td style="${totStyle}">Total</td><td style="${totStyle}text-align:right">${rows.length}</td>`]);
+  const L=side(cK,cond,true),R=side(sK,stat,false),blank='<td style="border:none"></td><td style="border:none"></td>';
+  let sumRows='';
+  for(let i=0;i<Math.max(L.length,R.length);i++)sumRows+=`<tr>${L[i]||blank}<td style="border:none"></td>${R[i]||blank}</tr>`;
+  const summary=`<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:430pt">
+    <tr><th style="${head('width:140pt')}">Condition</th><th style="${head('width:55pt;text-align:right')}">Count</th><th style="border:none;width:40pt"></th>
+        <th style="${head('width:140pt')}">Status</th><th style="${head('width:55pt;text-align:right')}">Count</th></tr>
+    ${sumRows}
+  </table>`;
   const body=rows.map((a,i)=>{
-    const specs=[a.cpu,a.ram,a.storage,a.gpu].filter(Boolean).map(esc2).join(' · ');
-    return `<tr>
-      <td>${i+1}</td><td>${esc2(a.type)}</td><td>${esc2(a.brand)}</td><td>${esc2(a.model)||'—'}</td>
-      <td>${esc2(a.serial)||'—'}</td>
-      <td style="color:${condColor(a.condition)};font-weight:bold">${esc2(a.condition)||'—'}</td>
-      <td>${esc2(a.status)||'—'}</td><td>${a.assignedTo?esc2(a.assignedTo):'<i>Unassigned</i>'}</td><td>${esc2(a.site)||'—'}</td>
-      ${hasSpecs?`<td>${specs||'—'}</td>`:''}
-      <td>${a.warrantyExpiry?esc2(fmtMonth(a.warrantyExpiry)):'—'}</td>
-      <td>${esc2(a.notes)||''}</td>
+    const z=i%2?'background:'+ZEBRA+';':'';
+    const [cbg,cfg]=condStyle(a.condition);
+    const specLines=[['CPU',tidy(a.cpu)],['RAM',tidy(a.ram)],['Storage',tidy(a.storage)],['GPU',tidy(a.gpu)]].filter(x=>x[1]);
+    const specs=specLines.length?specLines.map(([k,v])=>`<span style="color:${MUTED}">${k}:</span> ${esc2(v)}`).join('<br>'):`<span style="color:${MUTED}">—</span>`;
+    const w=a.warrantyExpiry;const expired=w&&w.slice(0,7)<todayM;
+    const warranty=w?`${esc2(fmtMonth(w))}${expired?`<br><span style="color:#B42318;font-weight:bold;font-size:8pt">EXPIRED</span>`:''}`:`<span style="color:${MUTED}">—</span>`;
+    return `<tr style="page-break-inside:avoid">
+      <td style="${cell(z+'text-align:center;color:'+MUTED)}">${i+1}</td>
+      <td style="${cell(z)}"><b>${esc2(a.brand)} ${esc2(a.model)||''}</b><br><span style="color:${MUTED};font-size:8pt">${esc2(a.type)}</span></td>
+      <td style="${cell(z+'font-family:Consolas,Courier New,monospace;font-size:8.5pt;white-space:nowrap')}">${esc2(a.serial)||'—'}</td>
+      <td style="${cell(z)}"><span style="background:${cbg};color:${cfg};font-weight:bold;padding:1pt 5pt;white-space:nowrap">${esc2(a.condition)||'—'}</span></td>
+      <td style="${cell(z+'white-space:nowrap')}">${esc2(a.status)||'—'}</td>
+      <td style="${cell(z)}">${a.assignedTo?esc2(a.assignedTo):`<i style="color:${MUTED}">Unassigned</i>`}</td>
+      <td style="${cell(z+'white-space:nowrap')}">${esc2(a.site)||'—'}</td>
+      <td style="${cell(z+'font-size:8.5pt')}">${specs}</td>
+      <td style="${cell(z)}">${warranty}</td>
+      <td style="${cell(z+'font-size:8.5pt')}">${notesHtml(a.notes)}</td>
     </tr>`;}).join('');
   const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8"><title>Asset Inventory Document</title>
-<style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:0.6in}div.Section1{page:Section1}</style></head>
-<body style="font-family:Calibri,Arial,sans-serif;color:#182029"><div class="Section1">
-  <h1 style="color:#1F3864;font-size:20pt;margin-bottom:2px">Asset Inventory Document</h1>
-  <p style="color:#555;font-size:11pt;margin-top:0">Dedale Intelligence — IT Administration</p>
-  <p style="font-size:11pt">${f.join('&nbsp;&nbsp;|&nbsp;&nbsp;')}<br>
-  <b>Assets listed:</b> ${rows.length} of ${state.assets.length}&nbsp;&nbsp;|&nbsp;&nbsp;<b>Generated:</b> ${today}</p>
-  <hr>
-  <h2 style="color:#1F3864;font-size:13pt;margin:12px 0 6px">Summary</h2>
-  <table cellspacing="0" cellpadding="0" style="width:100%"><tr>
-    <td valign="top" style="width:48%;padding-right:12px">
-      <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:10.5pt">
-        <thead><tr style="background:#F2F5F4"><th align="left">Condition</th><th align="right">Count</th></tr></thead><tbody>${condRows}</tbody></table></td>
-    <td valign="top" style="width:48%">
-      <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:10.5pt">
-        <thead><tr style="background:#F2F5F4"><th align="left">Status</th><th align="right">Count</th></tr></thead><tbody>${statRows}</tbody></table></td>
-  </tr></table>
-  <h2 style="color:#1F3864;font-size:13pt;margin:18px 0 6px">Asset list</h2>
-  <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:9.5pt">
-    <thead><tr style="background:#F2F5F4">
-      <th align="left">#</th><th align="left">Type</th><th align="left">Brand</th><th align="left">Model</th><th align="left">Serial</th>
-      <th align="left">Condition</th><th align="left">Status</th><th align="left">Assigned to</th><th align="left">Site</th>
-      ${hasSpecs?'<th align="left">Specs</th>':''}<th align="left">Warranty</th><th align="left">Notes</th>
+<style>
+@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:0.5in 0.5in 0.5in 0.5in}
+div.Section1{page:Section1}
+body,p,td,th{font-family:Calibri,Arial,sans-serif}
+thead{display:table-header-group}
+tr{page-break-inside:avoid}
+</style></head>
+<body style="font-family:Calibri,Arial,sans-serif;color:#182029;background:#FFFFFF"><div class="Section1">
+  <p style="margin:0;font-size:20pt;font-weight:bold;color:${NAVY}">Asset Inventory Document</p>
+  <p style="margin:0 0 8pt 0;font-size:11pt;color:${MUTED};border-bottom:2pt solid ${NAVY};padding-bottom:6pt">Dedale Intelligence — IT Administration&nbsp;&nbsp;·&nbsp;&nbsp;Generated ${today}&nbsp;&nbsp;·&nbsp;&nbsp;${rows.length} of ${state.assets.length} assets</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:6pt 0 12pt 0">
+    <tr>${f.map(([k,v])=>`<td style="padding:0 18pt 0 0;font-size:10pt;font-family:Calibri,Arial,sans-serif;white-space:nowrap"><span style="color:${MUTED}">${esc2(k)}:</span> <b>${esc2(v)}</b></td>`).join('')}</tr>
+  </table>
+  <p style="margin:0 0 6pt 0;font-size:13pt;font-weight:bold;color:${NAVY}">Summary</p>
+  ${summary}
+  <p style="margin:16pt 0 6pt 0;font-size:13pt;font-weight:bold;color:${NAVY}">Asset list</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:770pt;table-layout:fixed">
+    <colgroup><col style="width:22pt"><col style="width:100pt"><col style="width:62pt"><col style="width:58pt"><col style="width:48pt"><col style="width:72pt"><col style="width:40pt"><col style="width:170pt"><col style="width:66pt"><col style="width:132pt"></colgroup>
+    <thead><tr style="mso-yfti-firstrow:yes">
+      <th style="${head('text-align:center;width:22pt')}">#</th><th style="${head('width:100pt')}">Device</th><th style="${head('width:62pt')}">Serial</th>
+      <th style="${head('width:58pt')}">Condition</th><th style="${head('width:48pt')}">Status</th><th style="${head('width:72pt')}">Assigned to</th><th style="${head('width:40pt')}">Site</th>
+      <th style="${head('width:170pt')}">Specifications</th><th style="${head('width:66pt')}">Warranty</th><th style="${head('width:132pt')}">Notes</th>
     </tr></thead>
     <tbody>${body}</tbody>
   </table>
-  <br>
-  <table cellspacing="0" cellpadding="4" style="width:100%;font-size:10.5pt"><tr>
-    <td style="width:50%">Prepared by: ______________________________</td>
-    <td style="width:50%">Checked by: ______________________________</td>
-  </tr><tr><td>Date: ______________</td><td>Date: ______________</td></tr></table>
-  <hr>
-  <p style="font-size:9pt;color:#888">Generated from the Dedale IT Asset Inventory system on ${today}. Lists the assets shown on the Assets page with the filters above applied, in the same sort order.</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:28pt;page-break-inside:avoid">
+    <tr>
+      <td style="width:45%;border-top:1px solid #182029;padding-top:4pt;font-size:10pt">Prepared by (name &amp; signature)</td><td style="width:10%"></td>
+      <td style="width:45%;border-top:1px solid #182029;padding-top:4pt;font-size:10pt">Checked by (name &amp; signature)</td>
+    </tr>
+    <tr><td style="padding-top:22pt;font-size:10pt">Date: ____________________</td><td></td><td style="padding-top:22pt;font-size:10pt">Date: ____________________</td></tr>
+  </table>
+  <p style="margin-top:18pt;font-size:8pt;color:#9AA1AB;border-top:1px solid ${LINE};padding-top:4pt">Generated from the Dedale IT Asset Inventory system on ${today}. Lists the assets shown on the Assets page with the filters above applied, in the same sort order.</p>
 </div></body></html>`;
   const blob=new Blob(['﻿'+html],{type:'application/msword'});
   const url=URL.createObjectURL(blob);const a=document.createElement('a');
