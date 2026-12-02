@@ -826,6 +826,7 @@ function renderAssets(c){
     <select class="filt" onchange="aFilt.status=this.value;clearHiddenFilters()">${statuses.map(t=>`<option value="${esc(t)}" ${t===aFilt.status?'selected':''}>${t||'All statuses'}</option>`).join('')}</select>
     <select class="filt" onchange="aFilt.site=this.value;clearHiddenFilters()">${sites.map(t=>`<option value="${esc(t)}" ${t===aFilt.site?'selected':''}>${t||'All sites'}</option>`).join('')}</select>
     <button class="btn spec-toggle${showSpecs?' on':''}" onclick="toggleSpecs()" title="Filter by CPU, RAM, storage or GPU">⚙ Specs${specActive()?' <span class="spec-dot"></span>':''}</button>
+    <button class="btn" onclick="generateAssetDocument()" title="Download a Word document of the assets currently shown">📄 Generate document</button>
     ${showSpecs?`<div class="spec-row">
       <span class="spec-row-lbl">Filter by specs</span>
       <select class="filt" onchange="aSpec.ram=this.value;renderAssets(document.getElementById('content'))"><option value="">Any RAM</option>${specOptions('ram').map(n=>`<option value="${n}" ${String(n)===aSpec.ram?'selected':''}>${gbLabel(n)} RAM</option>`).join('')}</select>
@@ -1457,6 +1458,85 @@ function renderImport(c){
       <button class="btn" onclick="manageList('supplier')">Manage Suppliers</button>
     </div>
   </div></div>`;
+}
+function generateAssetDocument(){
+  const rows=filteredAssets();
+  if(!rows.length){toast('No assets to document — adjust your filters','err');return;}
+  const today=new Date().toISOString().slice(0,10);
+  const esc2=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  // Describe the filters in use, so the reader knows what the list covers
+  const f=[];
+  f.push('<b>Type:</b> '+esc2(aFilt.type||'All types'));
+  f.push('<b>Status:</b> '+esc2(aFilt.status||'All statuses'));
+  f.push('<b>Site:</b> '+esc2(aFilt.site||'All sites'));
+  if(aSearch.trim())f.push('<b>Search:</b> "'+esc2(aSearch.trim())+'"');
+  if(aUnassigned)f.push('<b>Unassigned only</b>');
+  if(aSerial)f.push('<b>Serial:</b> '+esc2(aSerial));
+  if(aWarranty)f.push('<b>Warranty:</b> '+(aWarranty==='expired'?'expired':'expiring soon'));
+  if(aIncomplete)f.push('<b>Missing specs only</b>');
+  if(aSpec.ram)f.push('<b>RAM:</b> '+esc2(gbLabel(aSpec.ram)));
+  if(aSpec.storage)f.push('<b>Storage:</b> '+esc2(gbLabel(aSpec.storage)));
+  if(aSpec.cpu.trim())f.push('<b>CPU:</b> '+esc2(aSpec.cpu.trim()));
+  if(aSpec.gpu.trim())f.push('<b>GPU:</b> '+esc2(aSpec.gpu.trim()));
+  // Condition and status breakdown
+  const count=k=>rows.reduce((m,a)=>{const v=a[k]||'Not set';m[v]=(m[v]||0)+1;return m;},{});
+  const order=(obj,pref)=>Object.keys(obj).sort((x,y)=>{const i=pref.indexOf(x),j=pref.indexOf(y);return (i<0?99:i)-(j<0?99:j)||x.localeCompare(y);});
+  const cond=count('condition'),stat=count('status');
+  const condRows=order(cond,['New','Good','Fair','Damaged']).map(k=>`<tr><td>${esc2(k)}</td><td align="right">${cond[k]}</td></tr>`).join('');
+  const statRows=order(stat,['In Use','In Stock','Under Repair','Retired']).map(k=>`<tr><td>${esc2(k)}</td><td align="right">${stat[k]}</td></tr>`).join('');
+  const condColor=c=>({'Damaged':'#c0392b','Fair':'#b9770e','New':'#1e8449'}[c]||'#182029');
+  const hasSpecs=rows.some(a=>a.cpu||a.ram||a.storage||a.gpu);
+  const body=rows.map((a,i)=>{
+    const specs=[a.cpu,a.ram,a.storage,a.gpu].filter(Boolean).map(esc2).join(' · ');
+    return `<tr>
+      <td>${i+1}</td><td>${esc2(a.type)}</td><td>${esc2(a.brand)}</td><td>${esc2(a.model)||'—'}</td>
+      <td>${esc2(a.serial)||'—'}</td>
+      <td style="color:${condColor(a.condition)};font-weight:bold">${esc2(a.condition)||'—'}</td>
+      <td>${esc2(a.status)||'—'}</td><td>${a.assignedTo?esc2(a.assignedTo):'<i>Unassigned</i>'}</td><td>${esc2(a.site)||'—'}</td>
+      ${hasSpecs?`<td>${specs||'—'}</td>`:''}
+      <td>${a.warrantyExpiry?esc2(fmtMonth(a.warrantyExpiry)):'—'}</td>
+      <td>${esc2(a.notes)||''}</td>
+    </tr>`;}).join('');
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>Asset Inventory Document</title>
+<style>@page Section1{size:841.9pt 595.3pt;mso-page-orientation:landscape;margin:0.6in}div.Section1{page:Section1}</style></head>
+<body style="font-family:Calibri,Arial,sans-serif;color:#182029"><div class="Section1">
+  <h1 style="color:#1F3864;font-size:20pt;margin-bottom:2px">Asset Inventory Document</h1>
+  <p style="color:#555;font-size:11pt;margin-top:0">Dedale Intelligence — IT Administration</p>
+  <p style="font-size:11pt">${f.join('&nbsp;&nbsp;|&nbsp;&nbsp;')}<br>
+  <b>Assets listed:</b> ${rows.length} of ${state.assets.length}&nbsp;&nbsp;|&nbsp;&nbsp;<b>Generated:</b> ${today}</p>
+  <hr>
+  <h2 style="color:#1F3864;font-size:13pt;margin:12px 0 6px">Summary</h2>
+  <table cellspacing="0" cellpadding="0" style="width:100%"><tr>
+    <td valign="top" style="width:48%;padding-right:12px">
+      <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:10.5pt">
+        <thead><tr style="background:#F2F5F4"><th align="left">Condition</th><th align="right">Count</th></tr></thead><tbody>${condRows}</tbody></table></td>
+    <td valign="top" style="width:48%">
+      <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:10.5pt">
+        <thead><tr style="background:#F2F5F4"><th align="left">Status</th><th align="right">Count</th></tr></thead><tbody>${statRows}</tbody></table></td>
+  </tr></table>
+  <h2 style="color:#1F3864;font-size:13pt;margin:18px 0 6px">Asset list</h2>
+  <table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:9.5pt">
+    <thead><tr style="background:#F2F5F4">
+      <th align="left">#</th><th align="left">Type</th><th align="left">Brand</th><th align="left">Model</th><th align="left">Serial</th>
+      <th align="left">Condition</th><th align="left">Status</th><th align="left">Assigned to</th><th align="left">Site</th>
+      ${hasSpecs?'<th align="left">Specs</th>':''}<th align="left">Warranty</th><th align="left">Notes</th>
+    </tr></thead>
+    <tbody>${body}</tbody>
+  </table>
+  <br>
+  <table cellspacing="0" cellpadding="4" style="width:100%;font-size:10.5pt"><tr>
+    <td style="width:50%">Prepared by: ______________________________</td>
+    <td style="width:50%">Checked by: ______________________________</td>
+  </tr><tr><td>Date: ______________</td><td>Date: ______________</td></tr></table>
+  <hr>
+  <p style="font-size:9pt;color:#888">Generated from the Dedale IT Asset Inventory system on ${today}. Lists the assets shown on the Assets page with the filters above applied, in the same sort order.</p>
+</div></body></html>`;
+  const blob=new Blob(['﻿'+html],{type:'application/msword'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  const tag=[aFilt.type,aFilt.status,aFilt.site].filter(Boolean).join('-').replace(/[^a-z0-9]+/gi,'-')||'All-Assets';
+  a.href=url;a.download='Dedale-Assets-'+tag+'-'+today+'.doc';a.click();URL.revokeObjectURL(url);
+  toast('Asset document generated ('+rows.length+' assets)','ok');
 }
 function generateWarrantyReport(){
   const today=new Date().toISOString().slice(0,10);
