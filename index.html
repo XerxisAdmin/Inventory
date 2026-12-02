@@ -187,6 +187,10 @@ tr.clickrow{cursor:pointer}
 .compact-tbl td:nth-child(2){min-width:150px}
 .compact-tbl td:last-child,.compact-tbl th:last-child{white-space:nowrap}
 td.actions{white-space:nowrap;text-align:right}
+.emp-tbl th,.emp-tbl td{padding:10px 10px}
+.emp-tbl td:nth-child(2),.emp-tbl td:nth-child(3){white-space:normal;min-width:120px}
+.emp-tbl td:nth-child(4){white-space:normal;overflow-wrap:break-word;min-width:150px}
+.emp-tbl .off-tag{white-space:nowrap}
 .tbl-foot{padding:12px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;background:var(--surface2)}
 
 .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
@@ -954,7 +958,7 @@ function saveLogin(name,back,clear){if(!canEdit()){toast("View-only access — e
 function renderEmps(c){
   const sites=['',...(state.config.sites||[])];
   let h=`<div class="toolbar"><div class="search"><span class="ic">⌕</span><input id="empSearchInput" placeholder="Search name, role, email…" value="${esc(eSearch)}" oninput="eSearch=this.value;toggleClear('emp');drawEmpRows()"><button class="search-clear${eSearch?' show':''}" id="empSearchClear" title="Clear" onclick="clearSearch('emp')">✕</button></div><select class="filt" onchange="eSite=this.value;drawEmpRows()">${sites.map(s=>`<option value="${esc(s)}" ${s===eSite?'selected':''}>${s||'All sites'}</option>`).join('')}</select><select class="filt" onchange="eLogin=this.value;drawEmpRows()" title="Filter by last login (TRMM)">${[['','Any last login'],['stale7','No login > 7 days'],['stale30','No login > 30 days'],['none','Login not recorded'],['laptopNoLogin','Has laptop · no login > 7 days or not recorded'],['laptopStale','Has laptop · no login > 7 days'],['laptopNone','Has laptop · login not recorded']].map(([v,l])=>`<option value="${v}" ${v===eLogin?'selected':''}>${l}</option>`).join('')}</select><select class="filt" onchange="eDevice=this.value;drawEmpRows()" title="Filter by assigned devices">${[['','Any devices'],['noMonitor','No monitor assigned'],['noLaptop','No laptop assigned']].map(([v,l])=>`<option value="${v}" ${v===eDevice?'selected':''}>${l}</option>`).join('')}</select></div>
-  <div class="tbl-wrap"><div class="tbl-scroll"><table>
+  <div class="tbl-wrap"><div class="tbl-scroll"><table class="emp-tbl">
     <thead><tr>${the('employeeId','ID')}${the('name','Name')}${the('role','Role')}${the('email','Email')}${the('site','Site')}${the('lastLogin','Last login (TRMM)')}<th style="text-align:right">Actions</th></tr></thead>
     <tbody id="empBody"></tbody></table></div><div class="tbl-foot" id="empFoot"></div></div>`;
   c.innerHTML=h;drawEmpRows();
@@ -986,7 +990,7 @@ function drawEmpRows(){
     const off=(e.status||'').toLowerCase()==='offboarded';
     return `<tr class="${off?'row-off':''}">
       <td><button class="id-link" onclick="viewEmp('${esc(e.name).replace(/'/g,"\\'")}')" title="View profile">${esc(e.employeeId)||'—'}</button></td>
-      <td><b>${esc(e.name)}</b>${off?'<span class="off-tag">Offboarded</span>':''}</td><td>${esc(e.role)}</td><td style="color:var(--muted)">${esc(e.email)}</td><td>${esc(e.site)}</td>
+      <td><b>${esc(e.name)}</b>${off?'<span class="off-tag">Offboarded</span>':''}</td><td>${esc(e.role)}</td><td style="color:var(--muted)">${esc(e.email).replace('@','<wbr>@')}</td><td>${esc(e.site)}</td>
       <td class="login-cell${canEdit()?' editable':''}" ${canEdit()?`onclick="editLogin('${esc(e.name).replace(/'/g,"\\'")}')" title="Click to record last login from TRMM"`:''}>${loginPill(e.lastLogin)}${e.lastLogin?`<span class="login-dt">${fmtLogin(e.lastLogin)}</span>`:''}</td>
       <td class="actions">${canEdit()?`<button class="ic-btn" onclick="openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">✎</button><button class="ic-btn del" onclick="delEmp('${esc(e.name).replace(/'/g,"\\'")}')">🗑</button>`:'<span style="color:var(--faint)">—</span>'}</td>
     </tr>`;}).join('');
