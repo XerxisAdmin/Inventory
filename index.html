@@ -1345,7 +1345,7 @@ function viewEmp(name){
         <thead><tr><th>Type</th><th>Brand / model</th><th>Serial</th><th>Condition</th>${canEdit()?'<th></th>':''}</tr></thead>
         <tbody>${rows}</tbody></table></div></div>
     </div>
-    <div class="modal-f">${canEdit()?`<button class="btn" onclick="closeModal();openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">Edit details</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Close</button></div>
+    <div class="modal-f"><button class="btn" onclick="generateClearanceChecklist('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word clearance checklist to print or download">📄 Clearance checklist</button>${canEdit()?`<button class="btn" onclick="closeModal();openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">Edit details</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Close</button></div>
   </div></div>`;
   mount(m);
 }
@@ -1463,6 +1463,75 @@ function renderImport(c){
     </div>
   </div></div>`;
 }
+function generateClearanceChecklist(name){
+  const e=state.employees.find(x=>x.name===name); if(!e){toast('Person not found','err');return;}
+  const assets=assetsFor(name);
+  const today=new Date().toISOString().slice(0,10);
+  const esc2=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const NAVY='#1F3864',LINE='#C9D1DC',MUTED='#6B7280';
+  const BOX='☐';
+  const info=[['Employee name',e.name],['Employee ID',e.employeeId||'—'],['Role',e.role||'—'],['Email',e.email||'—'],['Site',e.site||'—'],['Department',e.department||'—'],['Start date',e.startDate||'—'],['Last working day','____________________']];
+  const infoRows=info.map((r,i)=>`<tr><td style="border:1px solid ${LINE};padding:5pt 8pt;background:#F2F5F9;font-family:Calibri;font-size:10pt;width:32%"><b>${esc2(r[0])}</b></td><td style="border:1px solid ${LINE};padding:5pt 8pt;font-family:Calibri;font-size:10pt">${esc2(r[1])}</td></tr>`).join('');
+  // Assigned assets to be returned (auto-filled from their records)
+  const assetHead=`<tr>${['#','Type','Brand / Model','Serial','Condition','Returned','Remarks'].map(h=>`<th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">${h}</th>`).join('')}</tr>`;
+  const assetRows=assets.length?assets.map((a,i)=>`<tr>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:9.5pt;text-align:center">${i+1}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:9.5pt">${esc2(a.type)}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:9.5pt">${esc2(a.brand)} ${esc2(a.model)}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Consolas,monospace;font-size:9pt">${esc2(a.serial)||'—'}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:9.5pt">${esc2(a.condition)||'—'}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:11pt;text-align:center">${BOX}</td>
+      <td style="border:1px solid ${LINE};padding:5pt;font-family:Calibri;font-size:9.5pt">&nbsp;</td>
+    </tr>`).join(''):`<tr><td colspan="7" style="border:1px solid ${LINE};padding:8pt;font-family:Calibri;font-size:9.5pt;color:${MUTED};text-align:center">No assets currently assigned in the system.</td></tr>`;
+  // IT clearance task list
+  const tasks=[
+    'Return all assigned company devices (listed above) with chargers and accessories',
+    'Microsoft 365 / Entra ID account disabled',
+    'Email access revoked (and mailbox forwarded or delegated as required)',
+    'OneDrive / SharePoint data backed up or transferred to the manager',
+    'MFA / Authenticator registration removed',
+    'Device unenrolled from Intune and reformatted (BitLocker key retrieved first)',
+    'VPN / proxy access removed',
+    'Third-party app and connector access revoked (e.g. Airtable, Lemlist, Google Workspace)',
+    'Shared drive / folder permissions removed',
+    'Inventory system updated — assigned assets returned to stock and record offboarded',
+  ];
+  const taskRows=tasks.map((t,i)=>`<tr>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:11pt;text-align:center;width:6%">${BOX}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:10pt">${esc2(t)}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9pt;color:${MUTED};width:22%">Date / Initials</td>
+    </tr>`).join('');
+  const sign=(role)=>`<td style="width:45%;border-top:1px solid #182029;padding-top:4pt;font-family:Calibri;font-size:10pt">${role}</td>`;
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>Employee Clearance Checklist</title>
+<style>@page Section1{size:595.3pt 841.9pt;margin:0.6in}div.Section1{page:Section1}body,td,th,p{font-family:Calibri,Arial,sans-serif}</style></head>
+<body style="color:#182029"><div class="Section1">
+  <p style="margin:0;font-size:20pt;font-weight:bold;color:${NAVY}">Employee Clearance Checklist</p>
+  <p style="margin:0 0 10pt 0;font-size:11pt;color:${MUTED};border-bottom:2pt solid ${NAVY};padding-bottom:6pt">Dedale Intelligence — IT Administration &nbsp;·&nbsp; Generated ${today}</p>
+  <p style="font-size:10.5pt">This form confirms the return of company equipment and the removal of system access for the employee named below. Complete every item, then sign at the bottom.</p>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:14pt 0 6pt">Employee details</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${infoRows}</table>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:16pt 0 6pt">1. Company assets to be returned</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${assetHead}${assetRows}</table>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:16pt 0 6pt">2. IT access &amp; account clearance</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%"><tr><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;width:6%">Done</th><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">Clearance item</th><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">Verified</th></tr>${taskRows}</table>
+  <p style="font-size:10pt;margin-top:12pt"><b>Notes:</b> ______________________________________________________________________________</p>
+  <p style="font-size:10pt;margin-top:4pt">______________________________________________________________________________________</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:30pt">
+    <tr>${sign('Employee (signature over printed name)')}<td style="width:10%"></td>${sign('IT Administrator (Xerxis Dalanon)')}</tr>
+    <tr><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td><td></td><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td></tr>
+    <tr>${sign('Supervisor / Manager')}<td></td>${sign('HR representative')}</tr>
+    <tr><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td><td></td><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td></tr>
+  </table>
+  <p style="margin-top:16pt;font-size:8pt;color:#9AA1AB;border-top:1px solid ${LINE};padding-top:4pt">Generated from the Dedale IT Asset Inventory system on ${today}. Assigned assets are listed as recorded at generation time.</p>
+</div></body></html>`;
+  const blob=new Blob(['﻿'+html],{type:'application/msword'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  const safe=String(name).replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'')||'Employee';
+  a.href=url;a.download='Clearance-Checklist-'+safe+'-'+today+'.doc';a.click();URL.revokeObjectURL(url);
+  toast('Clearance checklist generated','ok');
+}
+
 function generateAssetDocument(){
   const rows=filteredAssets();
   if(!rows.length){toast('No assets to document — adjust your filters','err');return;}
