@@ -1345,7 +1345,7 @@ function viewEmp(name){
         <thead><tr><th>Type</th><th>Brand / model</th><th>Serial</th><th>Condition</th>${canEdit()?'<th></th>':''}</tr></thead>
         <tbody>${rows}</tbody></table></div></div>
     </div>
-    <div class="modal-f"><button class="btn" onclick="generateClearanceChecklist('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word clearance checklist to print or download">📄 Clearance checklist</button>${canEdit()?`<button class="btn" onclick="closeModal();openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">Edit details</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Close</button></div>
+    <div class="modal-f"><button class="btn" onclick="generateIssuanceForm('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word equipment issuance / acknowledgment form to print or download">📄 Issuance form</button><button class="btn" onclick="generateClearanceChecklist('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word clearance checklist to print or download">📄 Clearance checklist</button>${canEdit()?`<button class="btn" onclick="closeModal();openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">Edit details</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Close</button></div>
   </div></div>`;
   mount(m);
 }
@@ -1463,6 +1463,66 @@ function renderImport(c){
     </div>
   </div></div>`;
 }
+function generateIssuanceForm(name){
+  const e=state.employees.find(x=>x.name===name); if(!e){toast('Person not found','err');return;}
+  const assets=assetsFor(name);
+  const today=new Date().toISOString().slice(0,10);
+  const esc2=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const NAVY='#1F3864',LINE='#C9D1DC',MUTED='#6B7280';
+  if(!assets.length){ if(!confirm('No assets are currently assigned to '+name+' in the system.\n\nGenerate a blank issuance form anyway?')) return; }
+  const info=[['Employee name',e.name],['Employee ID',e.employeeId||'—'],['Role',e.role||'—'],['Email',e.email||'—'],['Site',e.site||'—'],['Department',e.department||'—'],['Date issued',today]];
+  const infoRows=info.map(r=>`<tr><td style="border:1px solid ${LINE};padding:5pt 8pt;background:#F2F5F9;font-family:Calibri;font-size:10pt;width:32%"><b>${esc2(r[0])}</b></td><td style="border:1px solid ${LINE};padding:5pt 8pt;font-family:Calibri;font-size:10pt">${esc2(r[1])}</td></tr>`).join('');
+  const head=`<tr>${['#','Type','Brand / Model','Serial','Condition at issue','Accessories / Remarks'].map(h=>`<th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">${h}</th>`).join('')}</tr>`;
+  const n=Math.max(assets.length,3);
+  let rows='';
+  for(let i=0;i<n;i++){ const a=assets[i];
+    rows+=`<tr>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9.5pt;text-align:center">${i+1}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9.5pt">${a?esc2(a.type):'&nbsp;'}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9.5pt">${a?esc2(a.brand)+' '+esc2(a.model):''}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Consolas,monospace;font-size:9pt">${a?(esc2(a.serial)||'—'):''}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9.5pt">${a?(esc2(a.condition)||'—'):''}</td>
+      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9.5pt">&nbsp;</td>
+    </tr>`;
+  }
+  const terms=[
+    'I acknowledge that I have received the company-owned equipment listed above in good working condition, issued to me for the performance of my work.',
+    'I understand that this equipment remains the property of Dedale Intelligence at all times and must be returned on request, or upon my resignation, transfer, or termination.',
+    'I will take reasonable care of the equipment, keep it secure, and use it only for legitimate work purposes in line with the company IT and acceptable-use policies.',
+    'I will not install unauthorized software, remove company security controls, or allow unauthorized persons to use the equipment.',
+    'I will report any loss, theft, or damage to IT immediately.',
+    'I understand that I may be held responsible for the cost of repair or replacement if the equipment is lost or damaged due to my negligence or misuse.',
+  ];
+  const termRows=terms.map((t,i)=>`<tr>
+      <td style="padding:3pt 6pt 3pt 0;font-family:Calibri;font-size:10pt;vertical-align:top;width:18pt">${i+1}.</td>
+      <td style="padding:3pt 0;font-family:Calibri;font-size:10pt">${esc2(t)}</td></tr>`).join('');
+  const sign=(role,sub)=>`<td style="width:46%;vertical-align:bottom;padding:0 10pt 0 0"><p style="margin:0;font-size:10pt">&nbsp;</p><p style="margin:0;border-top:1px solid #182029;padding-top:3pt;font-family:Calibri;font-size:10pt"><b>${role}</b></p><p style="margin:1pt 0 0 0;font-family:Calibri;font-size:8.5pt;color:#6B7280">${sub||'Signature over printed name'}</p><p style="margin:12pt 0 0 0;font-family:Calibri;font-size:10pt">Date: ____________</p></td>`;
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>Equipment Issuance &amp; Acknowledgment Form</title>
+<style>@page Section1{size:595.3pt 841.9pt;margin:0.6in}div.Section1{page:Section1}body,td,th,p{font-family:Calibri,Arial,sans-serif}</style></head>
+<body style="color:#182029"><div class="Section1">
+  <p style="margin:0;font-size:20pt;font-weight:bold;color:${NAVY}">Equipment Issuance &amp; Acknowledgment Form</p>
+  <p style="margin:0 0 10pt 0;font-size:11pt;color:${MUTED};border-bottom:2pt solid ${NAVY};padding-bottom:6pt">Dedale Intelligence — IT Administration &nbsp;·&nbsp; Issued ${today}</p>
+  <p style="font-size:10.5pt">This form records the company equipment issued to the employee below and the employee's acknowledgment of responsibility for it.</p>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:14pt 0 6pt">Employee details</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${infoRows}</table>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:16pt 0 6pt">Equipment issued</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${head}${rows}</table>
+  <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:16pt 0 6pt">Acknowledgment</p>
+  <p style="font-size:10pt;margin:0 0 6pt">By signing below, I confirm that:</p>
+  <table cellspacing="0" cellpadding="0" style="width:100%">${termRows}</table>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:16pt">
+    <tr>${sign('Received by — Employee')}<td style="width:8%"></td>${sign('Issued by — IT Administrator','Xerxis Dalanon · IT Administrator')}</tr>
+  </table>
+  <p style="margin-top:18pt;font-size:8pt;color:#9AA1AB;border-top:1px solid ${LINE};padding-top:4pt">Generated from the Dedale IT Asset Inventory system on ${today}. Equipment listed reflects the assets assigned to this employee at generation time.</p>
+</div></body></html>`;
+  const blob=new Blob(['﻿'+html],{type:'application/msword'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  const safe=String(name).replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'')||'Employee';
+  a.href=url;a.download='Issuance-Form-'+safe+'-'+today+'.doc';a.click();URL.revokeObjectURL(url);
+  toast('Issuance form generated','ok');
+}
+
 function generateClearanceChecklist(name){
   const e=state.employees.find(x=>x.name===name); if(!e){toast('Person not found','err');return;}
   const assets=assetsFor(name);
@@ -1497,11 +1557,11 @@ function generateClearanceChecklist(name){
     'Inventory system updated — assigned assets returned to stock and record offboarded',
   ];
   const taskRows=tasks.map((t,i)=>`<tr>
-      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:11pt;text-align:center;width:6%">${BOX}</td>
-      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:10pt">${esc2(t)}</td>
-      <td style="border:1px solid ${LINE};padding:6pt;font-family:Calibri;font-size:9pt;color:${MUTED};width:22%">Date / Initials</td>
+      <td style="border:1px solid ${LINE};padding:3pt 6pt;font-family:Calibri;font-size:11pt;text-align:center;width:6%">${BOX}</td>
+      <td style="border:1px solid ${LINE};padding:3pt 6pt;font-family:Calibri;font-size:10pt">${esc2(t)}</td>
+      <td style="border:1px solid ${LINE};padding:3pt 6pt;font-family:Calibri;font-size:9pt;color:${MUTED};width:22%">Date / Initials</td>
     </tr>`).join('');
-  const sign=(role)=>`<td style="width:45%;border-top:1px solid #182029;padding-top:4pt;font-family:Calibri;font-size:10pt">${role}</td>`;
+  const sign=(role,sub)=>`<td style="width:46%;vertical-align:bottom;padding:0 10pt 0 0"><p style="margin:0;font-size:10pt">&nbsp;</p><p style="margin:0;border-top:1px solid #182029;padding-top:3pt;font-family:Calibri;font-size:10pt"><b>${role}</b></p><p style="margin:1pt 0 0 0;font-family:Calibri;font-size:8.5pt;color:#6B7280">${sub||'Signature over printed name'}</p><p style="margin:12pt 0 0 0;font-family:Calibri;font-size:10pt">Date: ____________</p></td>`;
   const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8"><title>Employee Clearance Checklist</title>
 <style>@page Section1{size:595.3pt 841.9pt;margin:0.6in}div.Section1{page:Section1}body,td,th,p{font-family:Calibri,Arial,sans-serif}</style></head>
@@ -1515,13 +1575,13 @@ function generateClearanceChecklist(name){
   <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${assetHead}${assetRows}</table>
   <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:16pt 0 6pt">2. IT access &amp; account clearance</p>
   <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%"><tr><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;width:6%">Done</th><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">Clearance item</th><th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">Verified</th></tr>${taskRows}</table>
-  <p style="font-size:10pt;margin-top:12pt"><b>Notes:</b> ______________________________________________________________________________</p>
-  <p style="font-size:10pt;margin-top:4pt">______________________________________________________________________________________</p>
-  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:30pt">
-    <tr>${sign('Employee (signature over printed name)')}<td style="width:10%"></td>${sign('IT Administrator (Xerxis Dalanon)')}</tr>
-    <tr><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td><td></td><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td></tr>
-    <tr>${sign('Supervisor / Manager')}<td></td>${sign('HR representative')}</tr>
-    <tr><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td><td></td><td style="padding-top:20pt;font-family:Calibri;font-size:10pt">Date: ______________</td></tr>
+  <p style="font-size:11pt;font-weight:bold;color:${NAVY};margin:10pt 0 4pt">Notes</p>
+  <p style="margin:0;border-bottom:1px solid #9AA1AB;font-size:11pt">&nbsp;</p>
+  <p style="margin:8pt 0 0 0;border-bottom:1px solid #9AA1AB;font-size:11pt">&nbsp;</p>
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin-top:16pt">
+    <tr>${sign('Employee')}<td style="width:8%"></td>${sign('IT Administrator','Xerxis Dalanon · IT Administrator')}</tr>
+    <tr><td colspan="3" style="font-size:4pt">&nbsp;</td></tr>
+    <tr>${sign('Supervisor / Manager')}<td></td>${sign('HR Representative')}</tr>
   </table>
   <p style="margin-top:16pt;font-size:8pt;color:#9AA1AB;border-top:1px solid ${LINE};padding-top:4pt">Generated from the Dedale IT Asset Inventory system on ${today}. Assigned assets are listed as recorded at generation time.</p>
 </div></body></html>`;
