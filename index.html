@@ -1470,7 +1470,7 @@ function generateIssuanceForm(name){
   const esc2=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
   const NAVY='#1F3864',LINE='#C9D1DC',MUTED='#6B7280';
   if(!assets.length){ if(!confirm('No assets are currently assigned to '+name+' in the system.\n\nGenerate a blank issuance form anyway?')) return; }
-  const info=[['Employee name',e.name],['Employee ID',e.employeeId||'—'],['Role',e.role||'—'],['Email',e.email||'—'],['Site',e.site||'—'],['Department',e.department||'—'],['Date issued',today]];
+  const info=[['Employee name',e.name],['Employee ID',e.employeeId||'—'],['Role',e.role||'—'],['Email',e.email||'—'],['Site',e.site||'—'],['Department',e.department||'—'],['Date issued',e.startDate||today]];
   const infoRows=info.map(r=>`<tr><td style="border:1px solid ${LINE};padding:5pt 8pt;background:#F2F5F9;font-family:Calibri;font-size:10pt;width:32%"><b>${esc2(r[0])}</b></td><td style="border:1px solid ${LINE};padding:5pt 8pt;font-family:Calibri;font-size:10pt">${esc2(r[1])}</td></tr>`).join('');
   const head=`<tr>${['#','Type','Brand / Model','Serial','Condition at issue','Accessories / Remarks'].map(h=>`<th style="border:1px solid ${NAVY};background:${NAVY};color:#fff;font-family:Calibri;font-size:9.5pt;padding:5pt;text-align:left">${h}</th>`).join('')}</tr>`;
   const n=Math.max(assets.length,3);
@@ -1502,7 +1502,7 @@ function generateIssuanceForm(name){
 <style>@page Section1{size:595.3pt 841.9pt;margin:0.6in}div.Section1{page:Section1}body,td,th,p{font-family:Calibri,Arial,sans-serif}</style></head>
 <body style="color:#182029"><div class="Section1">
   <p style="margin:0;font-size:20pt;font-weight:bold;color:${NAVY}">Equipment Issuance &amp; Acknowledgment Form</p>
-  <p style="margin:0 0 10pt 0;font-size:11pt;color:${MUTED};border-bottom:2pt solid ${NAVY};padding-bottom:6pt">Dedale Intelligence — IT Administration &nbsp;·&nbsp; Issued ${today}</p>
+  <p style="margin:0 0 10pt 0;font-size:11pt;color:${MUTED};border-bottom:2pt solid ${NAVY};padding-bottom:6pt">Dedale Intelligence — IT Administration &nbsp;·&nbsp; Issued ${e.startDate||today}</p>
   <p style="font-size:10.5pt">This form records the company equipment issued to the employee below and the employee's acknowledgment of responsibility for it.</p>
   <p style="font-size:13pt;font-weight:bold;color:${NAVY};margin:14pt 0 6pt">Employee details</p>
   <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">${infoRows}</table>
