@@ -1343,11 +1343,121 @@ function viewEmp(name){
       <div class="prof-sec">Assigned assets <span class="prof-count">${assets.length}</span>${canEdit()?`<button class="btn btn-sm btn-primary" style="margin-left:auto" onclick="assignDeviceMenu('${esc(e.name).replace(/'/g,"\\'")}')">+ Assign device</button>`:''}</div>
       <div class="tbl-wrap" style="box-shadow:none"><div style="overflow-x:auto"><table class="compact-tbl">
         <thead><tr><th>Type</th><th>Brand / model</th><th>Serial</th><th>Condition</th>${canEdit()?'<th></th>':''}</tr></thead>
-        <tbody>${rows}</tbody></table></div></div>
+        <tbody>${rows}</tbody></table></div></div>${empDocsSection(e)}
     </div>
     <div class="modal-f"><button class="btn" onclick="generateIssuanceForm('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word equipment issuance / acknowledgment form to print or download">📄 Issuance form</button><button class="btn" onclick="generateClearanceChecklist('${esc(e.name).replace(/'/g,"\\'")}')" title="Generate a Word clearance checklist to print or download">📄 Clearance checklist</button>${canEdit()?`<button class="btn" onclick="closeModal();openEmp('${e.employeeId||''}','${esc(e.name).replace(/'/g,"\\'")}')">Edit details</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Close</button></div>
   </div></div>`;
   mount(m);
+}
+function empDocsSection(e){
+  if(!e.docs)e.docs=[];
+  return `<div class="prof-sec" style="margin-top:18px">Documents</div>
+  <div style="display:grid;gap:10px">
+    ${docCatBlock(e,'issuance','Asset issuance (signed scan)')}
+    ${docCatBlock(e,'asset','Laptop / asset file')}
+  </div>`;
+}
+function docCatBlock(e,cat,label){
+  const nm=esc(e.name).replace(/'/g,"\\'");
+  const list=(e.docs||[]).filter(d=>d.cat===cat);
+  const items=list.length?list.map(d=>docRow(e,d)).join(''):`<div style="color:var(--faint);font-size:12px;padding:5px 2px">No files uploaded</div>`;
+  return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:9px 12px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span style="font-weight:600;font-size:12.5px">${label}</span>
+      <span style="color:var(--faint);font-size:11px">${list.length}</span>
+      ${canEdit()?`<button class="btn btn-sm" style="margin-left:auto" onclick="empUpload('${nm}','${cat}')" title="Upload a scanned or electronic file (PDF or image)">⬆ Upload</button>`:''}
+    </div>${items}
+  </div>`;
+}
+function docRow(e,d){
+  const nm=esc(e.name).replace(/'/g,"\\'");
+  const sz=d.size?(d.size<1048576?Math.round(d.size/1024)+' KB':(d.size/1048576).toFixed(1)+' MB'):'';
+  return `<div style="display:flex;align-items:center;gap:8px;padding:5px 2px;border-top:1px solid var(--line,#eef2f6)">
+    <span style="font-size:13px">📎</span>
+    <span style="flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.name)}">${esc(d.name)}</span>
+    <span style="color:var(--faint);font-size:11px;white-space:nowrap">${sz}${d.added?' · '+esc(d.added):''}</span>
+    <button class="ic-btn" title="Open / view" onclick="empDocOpen('${nm}','${d.id}')">↗</button>
+    ${canEdit()?`<button class="ic-btn del" title="Remove file" onclick="empDocRemove('${nm}','${d.id}')">🗑</button>`:''}
+  </div>`;
+}
+function empUpload(name,cat){
+  if(!canEdit()){toast('View-only access — editing is restricted','err');return;}
+  const inp=document.createElement('input');
+  inp.type='file';
+  inp.accept='application/pdf,image/*,.pdf,.png,.jpg,.jpeg,.webp,.heic,.tif,.tiff';
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];if(f)_empDoUpload(name,cat,f);};
+  inp.click();
+}
+async function _empDoUpload(name,cat,f){
+  const e=state.employees.find(x=>x.name===name);if(!e)return;
+  if(!e.docs)e.docs=[];
+  const id='doc'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const added=new Date().toISOString().slice(0,10);
+  const rec={id,cat,name:f.name,size:f.size,mime:f.type||'',added};
+  if(MODE==='sharepoint'&&accessToken){
+    try{
+      toast('Uploading to SharePoint…');
+      const info=await spUploadFile(e,cat,f);
+      rec.spPath=info.path;rec.spWebUrl=info.webUrl;
+      e.docs.push(rec);saveState();toast('File uploaded','ok');viewEmp(name);
+    }catch(err){toast('Upload failed: '+(err&&err.message||err),'err');}
+  }else{
+    if(f.size>4*1048576){toast('File too large for local mode (max ~4 MB). Connect SharePoint for large scans.','err');return;}
+    let data;
+    try{data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
+    catch(err){toast('Could not read file','err');return;}
+    rec.data=data;e.docs.push(rec);
+    try{saveState();}catch(err){e.docs=e.docs.filter(x=>x.id!==id);toast('Storage full — connect SharePoint to store files','err');return;}
+    toast('File added','ok');viewEmp(name);
+  }
+}
+async function spUploadFile(e,cat,f){
+  await getFreshToken();await spResolveSite();
+  const safeEmp=String(e.employeeId||e.name||'emp').replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'')||'emp';
+  const origin=String(f.name).replace(/[^a-z0-9._-]+/gi,'-');
+  const folder='Inventory Attachments';
+  const fname=safeEmp+'__'+cat+'__'+Date.now()+'__'+origin;
+  const path=folder+'/'+fname;
+  const url='https://graph.microsoft.com/v1.0/sites/'+SP_SITE_ID+'/drive/root:/'+encodeURIComponent(folder)+'/'+encodeURIComponent(fname)+':/content';
+  const opt=()=>({method:'PUT',headers:{Authorization:'Bearer '+accessToken,'Content-Type':(f.type||'application/octet-stream')},body:f});
+  let r=await fetch(url,opt());
+  if(r.status===401){await getFreshToken();r=await fetch(url,opt());}
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();
+  return {path:path,webUrl:j.webUrl,itemId:j.id};
+}
+function empDocOpen(name,id){
+  const e=state.employees.find(x=>x.name===name);if(!e)return;
+  const d=(e.docs||[]).find(x=>x.id===id);if(!d){toast('File not found','err');return;}
+  if(d.spWebUrl){window.open(d.spWebUrl,'_blank','noopener');return;}
+  if(d.data){
+    try{const b=dataURLtoBlob(d.data);const u=URL.createObjectURL(b);window.open(u,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(u),60000);}
+    catch(err){window.open(d.data,'_blank','noopener');}
+    return;
+  }
+  toast('No file content available','err');
+}
+function dataURLtoBlob(dataURL){
+  const parts=dataURL.split(',');const mime=(parts[0].match(/:(.*?);/)||[])[1]||'application/octet-stream';
+  const bin=atob(parts[1]);const arr=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+  return new Blob([arr],{type:mime});
+}
+function empDocRemove(name,id){
+  if(!canEdit()){toast('View-only access — editing is restricted','err');return;}
+  const e=state.employees.find(x=>x.name===name);if(!e)return;
+  const d=(e.docs||[]).find(x=>x.id===id);if(!d)return;
+  if(!confirm('Remove "'+d.name+'" from '+name+'?'+(d.spPath?'\n\nThis also deletes the file from SharePoint.':'')))return;
+  e.docs=e.docs.filter(x=>x.id!==id);
+  saveState();viewEmp(name);
+  if(d.spPath&&MODE==='sharepoint'&&accessToken)spDeleteFile(d.spPath).catch(()=>{});
+  toast('File removed','ok');
+}
+async function spDeleteFile(path){
+  await getFreshToken();
+  const segs=String(path).split('/').map(s=>encodeURIComponent(s)).join('/');
+  const url='https://graph.microsoft.com/v1.0/sites/'+SP_SITE_ID+'/drive/root:/'+segs;
+  await fetch(url,{method:'DELETE',headers:{Authorization:'Bearer '+accessToken}});
 }
 function openEmp(eid,name){
   const e=name?state.employees.find(x=>x.name===name):{employeeId:'',name:'',role:'',email:'',site:state.config.sites[0]||'',department:'',startDate:'',status:'Active'};
